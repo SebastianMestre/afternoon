@@ -97,7 +97,7 @@ inpMethod.addEventListener('change', update);
 
 let method;
 const FRAME_TIME_TARGET = 16;
-const MAX_POINT_COUNT = 100000;
+const MAX_POINT_COUNT = 10000;
 let pointCount = 0;
 let haltons = {};
 let sobol = null;
@@ -119,7 +119,7 @@ function update() {
 }
 
 function dot(x, y) {
-	const R = 1;
+	const R = 2;
 	ctx.fillRect(x * canvas.width - R, y * canvas.height - R, 2 * R, 2 * R);
 }
 
@@ -155,7 +155,7 @@ function generatePoint(i) {
 }
 
 function draw() {
-	const STEPS_PER_CHECK = 1;
+	const STEPS_PER_CHECK = 500;
 	const t0 = performance.now();
 
 	processCanvas(canvas, blurCanvas);
@@ -190,20 +190,10 @@ function draw() {
 	const t1 = performance.now();
 }
 
-function processCanvas(srcCanvas, dstCanvas, passes = 4) {
-	const width = srcCanvas.width;
-	const height = srcCanvas.height;
+function downscaleCanvas(srcCanvas) {
+	const halfW = srcCanvas.width >> 1;
+	const halfH = srcCanvas.height >> 1;
 
-	const halfW = width >> 1;
-	const halfH = height >> 1;
-
-	if (dstCanvas.width !== width) dstCanvas.width = width;
-	if (dstCanvas.height !== height) dstCanvas.height = height;
-
-	const srcCtx = srcCanvas.getContext("2d");
-	const dstCtx = dstCanvas.getContext("2d");
-
-	// --- Create offscreen canvas for 2x downscale ---
 	const smallCanvas = document.createElement("canvas");
 	smallCanvas.width = halfW;
 	smallCanvas.height = halfH;
@@ -213,63 +203,149 @@ function processCanvas(srcCanvas, dstCanvas, passes = 4) {
 	smallCtx.imageSmoothingEnabled = true;
 	smallCtx.imageSmoothingQuality = "low";
 
-	// Downscale 600x600 → 300x300
+	// Downscale to half size
 	smallCtx.drawImage(srcCanvas, 0, 0, halfW, halfH);
 
-	// Read only the smaller image
-	let bufferA = smallCtx.getImageData(0, 0, halfW, halfH);
-	let bufferB = smallCtx.createImageData(halfW, halfH);
+	return {
+		canvas: smallCanvas,
+		context: smallCtx,
+		width: halfW,
+		height: halfH
+	};
+}
 
-	for (let pass = 0; pass < passes; pass++) {
-
-		const readData = bufferA.data;
-		const writeData = bufferB.data;
-
-		const dx = pass + 1;
-
-		const oi = [0, +dx, +dx, -dx, -dx];
-		const oj = [0, +dx, -dx, +dx, -dx];
-
-		for (let i = 0; i < halfH; ++i) {
-			for (let j = 0; j < halfW; ++j) {
-
-				const baseIndex = (i * halfW + j) * 4;
-
-				// Only blur alpha channel (as in your code)
-				const t = 0.75;
-				let v = t * readData[(i * halfW + j) * 4 + 3];
-
-				for (let k = 1; k < 5; ++k) {
-					const i_ = Math.min(Math.max(i + oi[k], 0), halfH - 1);
-					const j_ = Math.min(Math.max(j + oj[k], 0), halfW - 1);
-
-					v += readData[(i_ * halfW + j_) * 4 + 3];
-				}
-
-				// writeData[baseIndex + 3] = v * 0.25;
-				writeData[baseIndex + 3] = v * (1 / (4.0 + t))
-
-				// RGB = 0 (as in original)
-				writeData[baseIndex + 0] = 0;
-				writeData[baseIndex + 1] = 0;
-				writeData[baseIndex + 2] = 0;
-			}
-		}
-
-		// Ping-pong
-		let tmp = bufferA;
-		bufferA = bufferB;
-		bufferB = tmp;
-	}
-
-	// Write blurred small image back
-	smallCtx.putImageData(bufferA, 0, 0);
+function upscaleCanvas(smallCanvas, dstCanvas, width, height) {
+	const dstCtx = dstCanvas.getContext("2d");
 
 	// Upscale back to full size
 	dstCtx.imageSmoothingEnabled = true;
 	dstCtx.imageSmoothingQuality = "low";
 	dstCtx.clearRect(0, 0, width, height);
 	dstCtx.drawImage(smallCanvas, 0, 0, width, height);
+}
+
+function convolve1DAlpha(srcImageData, dstImageData, width, height, kernel, isVertical) {
+	const readData = srcImageData.data;
+	const writeData = dstImageData.data;
+
+	const kernelSize = kernel.length;
+	const kernelRadius = Math.floor(kernelSize / 2);
+
+	if (isVertical) {
+		for (let i = 0; i < height; ++i) {
+			for (let j = 0; j < width; ++j) {
+
+				const baseIndex = (i * width + j) * 4;
+
+				let v = 0;
+
+				for (let k = 0; k < kernelSize; ++k) {
+					const offset = k - kernelRadius;
+					const i_ = Math.min(Math.max(i + offset, 0), height - 1);
+
+					v += readData[(i_ * width + j) * 4 + 3] * kernel[k];
+				}
+
+				writeData[baseIndex + 3] = v;
+
+				// RGB = 0
+				writeData[baseIndex + 0] = 0;
+				writeData[baseIndex + 1] = 0;
+				writeData[baseIndex + 2] = 0;
+			}
+		}
+	} else {
+		for (let i = 0; i < height; ++i) {
+			for (let j = 0; j < width; ++j) {
+
+				const baseIndex = (i * width + j) * 4;
+
+				let v = 0;
+
+				for (let k = 0; k < kernelSize; ++k) {
+					const offset = k - kernelRadius;
+					const j_ = Math.min(Math.max(j + offset, 0), width - 1);
+
+					v += readData[(i * width + j_) * 4 + 3] * kernel[k];
+				}
+
+				writeData[baseIndex + 3] = v;
+
+				// RGB = 0
+				writeData[baseIndex + 0] = 0;
+				writeData[baseIndex + 1] = 0;
+				writeData[baseIndex + 2] = 0;
+			}
+		}
+	}
+}
+
+function blurPassAlpha(srcImageData, dstImageData, width, height, dx) {
+	const readData = srcImageData.data;
+	const writeData = dstImageData.data;
+
+	const oi = [0, +dx, +dx, -dx, -dx];
+	const oj = [0, +dx, -dx, +dx, -dx];
+
+	for (let i = 0; i < height; ++i) {
+		for (let j = 0; j < width; ++j) {
+
+			const baseIndex = (i * width + j) * 4;
+
+			// Only blur alpha channel
+			const t = 0.75;
+			let v = t * readData[(i * width + j) * 4 + 3];
+
+			for (let k = 1; k < 5; ++k) {
+				const i_ = Math.min(Math.max(i + oi[k], 0), height - 1);
+				const j_ = Math.min(Math.max(j + oj[k], 0), width - 1);
+
+				v += readData[(i_ * width + j_) * 4 + 3];
+			}
+
+			writeData[baseIndex + 3] = v * (1 / (4.0 + t));
+
+			// RGB = 0 (as in original)
+			writeData[baseIndex + 0] = 0;
+			writeData[baseIndex + 1] = 0;
+			writeData[baseIndex + 2] = 0;
+		}
+	}
+}
+
+function processCanvas(srcCanvas, dstCanvas) {
+	const width = srcCanvas.width;
+	const height = srcCanvas.height;
+
+	if (dstCanvas.width !== width) dstCanvas.width = width;
+	if (dstCanvas.height !== height) dstCanvas.height = height;
+
+	const gaussianKernel = [0.05448868, 0.24420134, 0.40261995, 0.24420134, 0.05448868];
+
+	// Downscale to half size
+	const { canvas: smallCanvas1, context: smallCtx1, width: halfW1, height: halfH1 } = downscaleCanvas(srcCanvas);
+
+	// Read the smaller image
+	let bufferA1 = smallCtx1.getImageData(0, 0, halfW1, halfH1);
+	let bufferB1 = smallCtx1.createImageData(halfW1, halfH1);
+
+	convolve1DAlpha(bufferA1, bufferB1, halfW1, halfH1, gaussianKernel, false);
+	convolve1DAlpha(bufferB1, bufferA1, halfW1, halfH1, gaussianKernel, true);
+
+	smallCtx1.putImageData(bufferA1, 0, 0);
+
+	const { canvas: smallCanvas2, context: smallCtx2, width: halfW2, height: halfH2 } = downscaleCanvas(smallCanvas1);
+
+	let bufferA2 = smallCtx2.getImageData(0, 0, halfW2, halfH2);
+	let bufferB2 = smallCtx2.createImageData(halfW2, halfH2);
+
+	convolve1DAlpha(bufferA2, bufferB2, halfW2, halfH2, gaussianKernel, false);
+	convolve1DAlpha(bufferB2, bufferA2, halfW2, halfH2, gaussianKernel, true);
+
+	smallCtx2.putImageData(bufferA2, 0, 0);
+
+	// Upscale back to full size
+	upscaleCanvas(smallCanvas2, dstCanvas, width, height);
 }
 
 /*
