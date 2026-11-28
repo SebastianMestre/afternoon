@@ -38,8 +38,10 @@ for example if each vertex has a 3d position attribute you have to:
   slot in the program once its linked
 - retrieve the attribute location from the program (getAttribLocation)
 - create a VAO and:
-  - enable the location in the VAO attribute table (enableVertexAttribArray)
-  - set the memory layout and buffer pointer in the table (vertexAttribPointer)
+  - bind it (bindVertexArray)
+  - enable the location in the VAO attribute table (enableVertexAttribArray) <- operates on bound VAO
+  - bind the buffer (bindBuffer(ARRAY_BUFFER))
+  - set the memory layout and buffer pointer in the table (vertexAttribPointer) <- operates on bound VAO and buffer
 
 ---------------- RENDERING
 
