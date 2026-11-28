@@ -1,0 +1,54 @@
+concepts:
+
+- attributes, buffers, vertex arrays
+  binary data to be parallel-processed by webgl ?
+  you define a stride and how to read each block into attributes and shaders run
+  on each block
+- uniforms -- global variables
+- textures -- global random access readonly memory (i think u pass a "sampler" as a uniform)
+- varyings -- data produces by vertex shader, interpolated and passed to pixel shader
+
+----------------
+
+WebGL is basically an API to rasterize triangles into a canvas quickly
+
+---------------- SETUP
+
+* shaders need to be created, their source set, then compiled
+
+  vertex shader must set gl_Position
+
+* program => attach two shaders then link
+
+- out-vars in vertex shader are interpolated and passed as in-vars in fragment
+  shader these are called "varyings"
+
+VAOs --- basically a VAO represents a list of triangles (or points or segments)
+but you have a lot of freedom in specifying each vertex's attribute. attributes
+are whatever you want: for example position, vertex color, normal, UV,
+material ID, etc. but you get just a few slots (8 in WebGL 1, 16 in WebGL 2)
+
+re freedom: for each attribute its data is put in a buffer first and then you
+set in the VAO attributes table what type of scalars make up each attribute, how
+many, if there are gaps in memory in between, etc.
+
+for example if each vertex has a 3d position attribute you have to:
+
+- add an `in vec3 position` in the vertex shader -> this becomes an attribute
+  slot in the program once its linked
+- retrieve the attribute location from the program (getAttribLocation)
+- create a VAO and:
+  - enable the location in the VAO attribute table (enableVertexAttribArray)
+  - set the memory layout and buffer pointer in the table (vertexAttribPointer)
+
+---------------- RENDERING
+
+set viewport coords (viewport)
+
+clear the viewport (clearColor, clear)
+
+then as many times as needed:
+
+set shading program (setProgram)
+set geometry data a.k.a. VAO (bindVertexArray)
+perform draw call (drawArrays / drawElements)
