@@ -51,7 +51,8 @@ vec3 grad(vec3 p) {
 #define PI 3.14159265359f
 #define GOLD 0.61803398875f
 
-#define SKY vec3(0.7, 0.85, 1.0)
+#define SKY vec3(0.2, 0.55, 1.0)
+#define SUN (vec3(1.0, 0.9, 0.8)*10.f)
 
 float hash(vec3 p) {
 	return fract(sin(dot(p, vec3(12.9898, 78.233, 45.164))) * 43758.5453);
@@ -183,11 +184,13 @@ void main() {
 
 	vec3 sunDir = normalize(vec3(0.1, -0.3, 0.9));
 
-	vec3 irradiance =
-		SKY * ao(pos, n) + 10.f * vec3(1.0, 0.9, 0.8) * shadowRay(pos, sunDir, 0.2f) * dot(n, sunDir);
+	vec3 radiance = vec3(0);
 
-	vec3 col = albedo * irradiance;
-	outColor = vec4(color_transform(col), 1);
+	radiance += SKY * ao(pos, n);
+	radiance += SUN * shadowRay(pos, sunDir, 0.2f) * dot(n, sunDir);
+	radiance *= albedo;
+
+	outColor = vec4(color_transform(radiance), 1);
 }
 `;
 
